@@ -13,6 +13,7 @@ import IdentityDetails from './pages/IdentityDetails'
 import NotFound from './pages/NotFound'
 import Scan from './pages/Scan'
 import Welcome from './pages/Welcome'
+import ContactDetails from './pages/ContactDetails'
 
 export default function App() {
   return (
@@ -28,6 +29,7 @@ export default function App() {
           <Route path="/identity" element={<IdentityDetails />} />
           <Route path="/contacts" element={<Contacts />} />
           <Route path="/contacts/add" element={<AddContact />} />
+          <Route path="/contacts/:id" element={<ContactDetails />} />
           <Route path="/compose" element={<Compose />} />
           <Route path="/scan" element={<Scan />} />
           <Route path="/history" element={<History />} />

@@ -1,7 +1,7 @@
 import type { Identity } from '../../types/identity'
 
 // TEMPORARY MOCK. Not cryptography. Random-looking text for layout work only.
-function placeholderHex(length: number) {
+export function placeholderHex(length: number) {
   let out = ''
   for (let i = 0; i < length; i++) {
     out += Math.floor(Math.random() * 16).toString(16)
