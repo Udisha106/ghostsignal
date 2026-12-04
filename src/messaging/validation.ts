@@ -2,6 +2,7 @@ import type { MessageEnvelope, MessagePriority } from './types'
 import { base64ToBytes } from './encoding'
 
 export const MAX_MESSAGE_TEXT_LENGTH = 2000
+export const MAX_MESSAGE_TEXT_BYTES = 1800
 export const MAX_ENVELOPE_LENGTH = 16000
 const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000
 
@@ -87,12 +88,30 @@ export function validateMessageEnvelope(
 }
 
 export function validateMessageText(text: string): string {
-  if (typeof text !== 'string') throw new Error('Message text must be a string.')
-  const normalized = text.trim()
-  if (!normalized) throw new Error('Message cannot be empty.')
-  if (normalized.length > MAX_MESSAGE_TEXT_LENGTH) {
-    throw new Error(`Message cannot exceed ${MAX_MESSAGE_TEXT_LENGTH} characters.`)
+  if (typeof text !== 'string') {
+    throw new Error('Message text must be a string.')
   }
+
+  const normalized = text.trim()
+
+  if (!normalized) {
+    throw new Error('Message cannot be empty.')
+  }
+
+  if (normalized.length > MAX_MESSAGE_TEXT_LENGTH) {
+    throw new Error(
+      `Message cannot exceed ${MAX_MESSAGE_TEXT_LENGTH} characters.`,
+    )
+  }
+
+  const byteLength = new TextEncoder().encode(normalized).length
+
+  if (byteLength > MAX_MESSAGE_TEXT_BYTES) {
+    throw new Error(
+      `Message cannot exceed ${MAX_MESSAGE_TEXT_BYTES} UTF-8 bytes.`,
+    )
+  }
+
   return normalized
 }
 

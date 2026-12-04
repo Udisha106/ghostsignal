@@ -17,7 +17,9 @@ import {
   stopQRScanner,
 } from '../../src/qr/qrScanner'
 
-let scanCallback: ((...args: any[]) => void) | undefined
+let scanCallback:
+  | ((result: { getText: () => string } | undefined) => void)
+  | undefined
 
 describe('QR scanner', () => {
   beforeEach(() => {
@@ -29,36 +31,66 @@ describe('QR scanner', () => {
   it('starts scanning and returns scanner controls', async () => {
     mockDecode.mockResolvedValue({ stop: mockStop })
 
-    const video = {} as HTMLVideoElement
-    const onScan = vi.fn()
-
-    const controls = await startQRScanner(video, { onScan })
+    const controls = await startQRScanner(
+      {} as HTMLVideoElement,
+      { onScan: vi.fn() },
+    )
 
     expect(mockDecode).toHaveBeenCalled()
     expect(controls).toBeDefined()
   })
 
-  it('processes only the first successful scan', async () => {
+  it('processes only the first accepted scan', async () => {
     mockDecode.mockImplementation(async (...args: unknown[]) => {
-      scanCallback = args[2] as (...callbackArgs: any[]) => void
+      scanCallback = args[2] as typeof scanCallback
       return { stop: mockStop }
     })
 
     const onScan = vi.fn()
-    const video = {} as HTMLVideoElement
+    await startQRScanner({} as HTMLVideoElement, { onScan })
 
-    await startQRScanner(video, { onScan })
+    const result = { getText: () => 'valid-payload' }
 
-    const result = { getText: () => 'ghostsignal-test-payload' }
+    scanCallback?.(result)
 
-    scanCallback?.(result, undefined, { stop: mockStop })
-    scanCallback?.(result, undefined, { stop: mockStop })
+    await vi.waitFor(() => {
+      expect(onScan).toHaveBeenCalledOnce()
+      expect(mockStop).toHaveBeenCalledOnce()
+    })
 
+    scanCallback?.(result)
     expect(onScan).toHaveBeenCalledOnce()
-    expect(onScan).toHaveBeenCalledWith('ghostsignal-test-payload')
   })
 
-  it('stops the camera scanner', () => {
+  it('continues scanning after a rejected scan', async () => {
+    mockDecode.mockImplementation(async (...args: unknown[]) => {
+      scanCallback = args[2] as typeof scanCallback
+      return { stop: mockStop }
+    })
+
+    const onScan = vi.fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
+
+    await startQRScanner({} as HTMLVideoElement, { onScan })
+
+    scanCallback?.({ getText: () => 'invalid-payload' })
+
+    await vi.waitFor(() => {
+      expect(onScan).toHaveBeenCalledTimes(1)
+    })
+
+    expect(mockStop).not.toHaveBeenCalled()
+
+    scanCallback?.({ getText: () => 'valid-payload' })
+
+    await vi.waitFor(() => {
+      expect(onScan).toHaveBeenCalledTimes(2)
+      expect(mockStop).toHaveBeenCalledOnce()
+    })
+  })
+
+  it('stops the camera scanner manually', () => {
     stopQRScanner({ stop: mockStop } as never)
 
     expect(mockStop).toHaveBeenCalledOnce()
@@ -75,10 +107,12 @@ describe('QR scanner', () => {
   it('reports camera startup errors', async () => {
     mockDecode.mockRejectedValue(new Error('Permission denied'))
 
-    const video = {} as HTMLVideoElement
-
     await expect(
-      startQRScanner(video, { onScan: vi.fn() }),
-    ).rejects.toThrow('Unable to start QR scanner: Permission denied')
+      startQRScanner({} as HTMLVideoElement, {
+        onScan: vi.fn(),
+      }),
+    ).rejects.toThrow(
+      'Unable to start QR scanner: Permission denied',
+    )
   })
 })

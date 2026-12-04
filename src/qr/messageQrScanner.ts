@@ -10,7 +10,8 @@ export type MessageQRScannerOptions = {
 }
 
 /**
- * Scans a message QR code, then authenticates, decrypts and stores it.
+ * Scans a message QR code and authenticates, decrypts and stores it.
+ * Invalid messages do not permanently stop the scanner.
  */
 export async function startMessageQRScanner(
   videoElement: HTMLVideoElement,
@@ -20,16 +21,23 @@ export async function startMessageQRScanner(
   return startQRScanner(
     videoElement,
     {
-      onScan: (payload) => {
-        void receiveMessage(payload)
-          .then(options.onMessage)
-          .catch((error: unknown) => {
-            options.onError(
-              error instanceof Error
-                ? error
-                : new Error(String(error)),
-            )
-          })
+      onScan: async (payload) => {
+        let received: ReceivedMessage
+
+        try {
+          received = await receiveMessage(payload)
+        } catch (error) {
+          options.onError(
+            error instanceof Error
+              ? error
+              : new Error(String(error)),
+          )
+
+          return false
+        }
+
+        options.onMessage(received)
+        return true
       },
     },
     deviceId,

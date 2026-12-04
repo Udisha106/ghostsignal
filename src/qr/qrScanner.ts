@@ -5,12 +5,15 @@ import {
 } from '@zxing/browser'
 
 export type QRScannerOptions = {
-  onScan: (text: string) => void
+  /**
+   * Return false to continue scanning.
+   * Return true or void to stop after this scan.
+   */
+  onScan: (text: string) => void | boolean | Promise<void | boolean>
 }
 
 /**
- * Starts the device camera and scans for a QR code.
- * Returns controls that can stop the camera.
+ * Starts the device camera and scans QR codes.
  */
 export async function startQRScanner(
   videoElement: HTMLVideoElement,
@@ -22,20 +25,45 @@ export async function startQRScanner(
   }
 
   const reader = new BrowserQRCodeReader()
+
+  let controls: IScannerControls | undefined
   let hasScanned = false
+  let isProcessing = false
 
   try {
-    const controls = await reader.decodeFromVideoDevice(
+    const startedControls = await reader.decodeFromVideoDevice(
       deviceId ?? undefined,
       videoElement,
       (result) => {
-        // Only accept the first successful scan.
-        if (result && !hasScanned) {
-          hasScanned = true
-          options.onScan(result.getText())
-        }
+        if (!result || hasScanned || isProcessing) return
+
+        isProcessing = true
+
+        void (async () => {
+          try {
+            const shouldStop = await options.onScan(result.getText())
+
+            if (shouldStop !== false) {
+              hasScanned = true
+              controls?.stop()
+            }
+          } catch {
+            // Allow another scan if processing fails.
+          } finally {
+            if (!hasScanned) {
+              isProcessing = false
+            }
+          }
+        })()
       },
     )
+
+    controls = startedControls
+
+    // Handles a scan that completed before controls were assigned.
+    if (hasScanned) {
+      controls.stop()
+    }
 
     return controls
   } catch (error) {

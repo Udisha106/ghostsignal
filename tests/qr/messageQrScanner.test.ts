@@ -17,7 +17,9 @@ describe('Message QR scanner', () => {
   const video = {} as HTMLVideoElement
   const controls = { stop: vi.fn() } as unknown as IScannerControls
 
-  let scannedCallback: ((text: string) => void) | undefined
+  let scannedCallback:
+    | ((text: string) => void | boolean | Promise<void | boolean>)
+    | undefined
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -32,19 +34,16 @@ describe('Message QR scanner', () => {
   })
 
   it('starts the existing QR scanner', async () => {
-    const onMessage = vi.fn()
-    const onError = vi.fn()
-
     const result = await startMessageQRScanner(video, {
-      onMessage,
-      onError,
+      onMessage: vi.fn(),
+      onError: vi.fn(),
     })
 
     expect(result).toBe(controls)
-    expect(startQRScanner).toHaveBeenCalled()
+    expect(startQRScanner).toHaveBeenCalledOnce()
   })
 
-  it('passes scanned QR data to receiveMessage', async () => {
+  it('accepts a valid received message and stops scanning', async () => {
     const received = {
       envelope: {} as never,
       text: 'Emergency message',
@@ -55,24 +54,17 @@ describe('Message QR scanner', () => {
     const onMessage = vi.fn()
     const onError = vi.fn()
 
-    await startMessageQRScanner(video, {
-      onMessage,
-      onError,
-    })
+    await startMessageQRScanner(video, { onMessage, onError })
 
-    scannedCallback?.('encrypted-message-payload')
+    const result = await scannedCallback?.('valid-payload')
 
-    await vi.waitFor(() => {
-      expect(receiveMessage).toHaveBeenCalledWith(
-        'encrypted-message-payload',
-      )
-      expect(onMessage).toHaveBeenCalledWith(received)
-    })
-
+    expect(result).toBe(true)
+    expect(receiveMessage).toHaveBeenCalledWith('valid-payload')
+    expect(onMessage).toHaveBeenCalledWith(received)
     expect(onError).not.toHaveBeenCalled()
   })
 
-  it('reports invalid or rejected messages through onError', async () => {
+  it('rejects an invalid message but allows another scan', async () => {
     vi.mocked(receiveMessage).mockRejectedValue(
       new Error('Message signature verification failed.'),
     )
@@ -80,21 +72,16 @@ describe('Message QR scanner', () => {
     const onMessage = vi.fn()
     const onError = vi.fn()
 
-    await startMessageQRScanner(video, {
-      onMessage,
-      onError,
-    })
+    await startMessageQRScanner(video, { onMessage, onError })
 
-    scannedCallback?.('invalid-payload')
+    const result = await scannedCallback?.('invalid-payload')
 
-    await vi.waitFor(() => {
-      expect(onError).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: 'Message signature verification failed.',
-        }),
-      )
-    })
-
+    expect(result).toBe(false)
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'Message signature verification failed.',
+      }),
+    )
     expect(onMessage).not.toHaveBeenCalled()
   })
 })

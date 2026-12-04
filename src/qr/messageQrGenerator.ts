@@ -1,18 +1,21 @@
 
 import QRCode from 'qrcode'
 import type { MessageEnvelope } from '../messaging/types'
+import {
+  serializeMessageEnvelope as serializeValidatedEnvelope,
+} from '../messaging/validation'
 
 /**
- * Serializes an encrypted message envelope for QR transfer.
+ * Serializes and validates an encrypted message envelope.
  */
 export function serializeMessageEnvelope(
   envelope: MessageEnvelope,
 ): string {
-  return JSON.stringify(envelope)
+  return serializeValidatedEnvelope(envelope)
 }
 
 /**
- * Generates a PNG QR code containing the encrypted message envelope.
+ * Generates a PNG QR code containing the validated message envelope.
  */
 export async function generateMessageQRCode(
   envelope: MessageEnvelope,
@@ -27,10 +30,15 @@ export async function generateMessageQRCode(
       margin: 2,
     })
   } catch (error) {
-    throw new Error(
-      `Unable to generate message QR code: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    )
+    const reason =
+      error instanceof Error ? error.message : String(error)
+
+    if (/too big|capacity|overflow/i.test(reason)) {
+      throw new Error(
+        'Message is too large for a single QR code. Reduce the message length.',
+      )
+    }
+
+    throw new Error(`Unable to generate message QR code: ${reason}`)
   }
 }
