@@ -14,6 +14,7 @@ import {
 import { useContacts } from '../hooks/useContacts'
 import { useMessages } from '../hooks/useMessages'
 import { createOutgoingMessage } from '../services/messages'
+import { createMessageQR } from '../services/qrService'
 import type { OutgoingMessage } from '../types/outgoing'
 import type { Priority } from '../types/ui'
 import { MAX_MESSAGE_LENGTH, validateCompose } from '../utils/messageRules'
@@ -33,6 +34,7 @@ export default function Compose() {
   const [error, setError] = useState('')
   const [previewTime, setPreviewTime] = useState(0)
   const [outgoing, setOutgoing] = useState<OutgoingMessage | null>(null)
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null)
 
   const verified = contacts.filter((c) => c.trust === 'verified')
   const recipient = verified.find((c) => c.id === recipientId)
@@ -46,6 +48,7 @@ export default function Compose() {
     setPriority('normal')
     setError('')
     setOutgoing(null)
+    setQrDataUrl(null)
   }
 
   function handleReview(e: FormEvent) {
@@ -69,19 +72,42 @@ export default function Compose() {
     setStep('creating')
     try {
       const created = await createOutgoingMessage(recipient, text.trim(), priority)
+
+      // Generate the QR image from the real envelope if available.
+      let dataUrl: string | null = null
+      if (created.envelope) {
+        try {
+          dataUrl = await createMessageQR(created.envelope)
+        } catch (qrError) {
+          // QR generation failure is surfaced to the user, but we still record
+          // the message because the backend already stored it.
+          setError(
+            qrError instanceof Error ? qrError.message : 'Could not generate QR code.',
+          )
+        }
+      }
+
+      // Add message to context using the real backend data.
+      const msgTimestamp = created.envelope?.timestamp ?? currentTime()
+      const msgId = created.envelope?.messageId ?? crypto.randomUUID()
+
       addMessage({
-        id: crypto.randomUUID(),
+        id: msgId,
         direction: 'sent',
         contactId: recipient.id,
         contactName: recipient.displayName,
-        timestamp: currentTime(),
+        timestamp: msgTimestamp,
         priority,
         body: text.trim(),
       })
+
       setOutgoing(created)
+      setQrDataUrl(dataUrl)
       setStep('done')
-    } catch {
-      setError('Could not create the message. Please try again.')
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Could not create the message. Please try again.',
+      )
       setStep('preview')
     }
   }
@@ -116,11 +142,27 @@ export default function Compose() {
             Placeholder only. Not encrypted or signed.
           </Notification>
         )}
+        {error && (
+          <Notification tone="error" title="QR generation failed">
+            {error}
+          </Notification>
+        )}
         <QRContainer
           title={`For ${recipient.displayName}`}
-          placeholder="Rendered by Developer 2's QR module (Milestone 9)"
           caption="Hold steady while the other device scans."
-        />
+        >
+          {qrDataUrl ? (
+            <img
+              src={qrDataUrl}
+              alt="Encrypted message QR code"
+              className="h-full w-full object-contain"
+            />
+          ) : !outgoing.isMock ? (
+            <span className="text-center font-mono text-xs text-red-500">
+              QR unavailable
+            </span>
+          ) : undefined}
+        </QRContainer>
         <div className="grid grid-cols-2 gap-3">
           <Button variant="secondary" onClick={reset}>
             Send another
@@ -155,7 +197,7 @@ export default function Compose() {
           <Button variant="secondary" onClick={() => setStep('form')} disabled={step === 'creating'}>
             Edit
           </Button>
-          <Button onClick={handleCreate} disabled={step === 'creating'}>
+          <Button onClick={() => void handleCreate()} disabled={step === 'creating'}>
             {step === 'creating' ? 'Creating…' : 'Create QR'}
           </Button>
         </div>

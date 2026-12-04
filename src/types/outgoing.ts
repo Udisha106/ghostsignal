@@ -1,4 +1,8 @@
+import type { MessageEnvelope } from '../messaging/types'
+
 export type OutgoingMessage = {
-  qrPayload: string // opaque text for Developer 2's QR module
+  qrPayload: string
   isMock: boolean
+  /** Present when the message was produced by the real backend. */
+  envelope?: MessageEnvelope
 }

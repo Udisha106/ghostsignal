@@ -1,12 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import type { IScannerControls } from '@zxing/browser'
+import type { ReceivedMessage } from '../messaging/types'
 import { Button, Card, MessageCard, Notification } from '../components'
 import { useContacts } from '../hooks/useContacts'
 import { useMessages } from '../hooks/useMessages'
-import { processIncoming } from '../services/incoming'
-import { ScannerError, startScanner, stopScanner } from '../services/scanner'
-import type { ScanErrorKind } from '../services/scanner'
+import { scanMessageQR } from '../services/qrService'
+import type { Message } from '../types/message'
+import type { Priority } from '../types/ui'
 import type { ProcessResult } from '../types/incoming'
+import type { MessagePriority } from '../messaging/types'
 import { rejectReasonText } from '../utils/rejectReasons'
 
 type Phase =
@@ -18,70 +21,130 @@ type Phase =
   | 'rejected'
   | 'error'
 
-const errorText: Record<ScanErrorKind, string> = {
-  permission_denied:
-    'Camera permission was denied. Allow camera access in your browser settings, then try again.',
-  no_camera: 'No camera was found on this device.',
-  unsupported: 'This browser cannot scan QR codes. Try a recent version of Chrome, Edge or Safari.',
-  unknown: 'The scanner could not start. Please try again.',
-}
-
-const simulations = [
-  { label: 'Valid message', payload: 'MOCK-VALID' },
-  { label: 'Bad signature', payload: 'MOCK-INVALID-SIGNATURE' },
-  { label: 'Unknown sender', payload: 'MOCK-UNKNOWN-SENDER' },
-  { label: 'Unreadable QR', payload: 'MOCK-GARBAGE' },
-]
-
 export default function Scan() {
   const navigate = useNavigate()
   const { contacts } = useContacts()
   const { addMessage } = useMessages()
 
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const controlsRef = useRef<IScannerControls | null>(null)
+
   const [phase, setPhase] = useState<Phase>('idle')
-  const [errorKind, setErrorKind] = useState<ScanErrorKind>('unknown')
+  const [errorText, setErrorText] = useState<string>('')
   const [result, setResult] = useState<ProcessResult | null>(null)
 
+  // Always stop camera tracks on unmount.
   useEffect(() => {
     return () => {
-      stopScanner()
+      controlsRef.current?.stop()
+      controlsRef.current = null
     }
   }, [])
 
-  async function handleStart() {
-    setPhase('starting')
-    try {
-      await startScanner()
-      setPhase('scanning')
-    } catch (e) {
-      setErrorKind(e instanceof ScannerError ? e.kind : 'unknown')
-      setPhase('error')
-    }
+  function stopCamera() {
+    controlsRef.current?.stop()
+    controlsRef.current = null
   }
 
   function handleStop() {
-    stopScanner()
+    stopCamera()
     setPhase('idle')
   }
 
-  async function handlePayload(payload: string) {
-    stopScanner()
-    setPhase('processing')
+  async function handleStart() {
+    if (!videoRef.current) {
+      setErrorText('Camera element not ready. Please try again.')
+      setPhase('error')
+      return
+    }
+
+    setPhase('starting')
+    setErrorText('')
+
     try {
-      const processed = await processIncoming(payload, contacts)
-      if (processed.ok) addMessage(processed.message)
-      setResult(processed)
-      setPhase(processed.ok ? 'accepted' : 'rejected')
-    } catch {
-      setErrorKind('unknown')
+      const controls = await scanMessageQR(
+        videoRef.current,
+        (received: ReceivedMessage) => {
+          // The backend scanner already authenticated, decrypted and stored the
+          // message.  Build the frontend Message directly — no second processing.
+          stopCamera()
+          setPhase('processing')
+
+          const { envelope, text } = received
+
+          const toFrontendPriority = (p: MessagePriority): Priority =>
+            p === 'urgent' ? 'important' : 'normal'
+
+          const peer = contacts.find(
+            (c) => c.fingerprint === envelope.senderFingerprint,
+          )
+
+          const message: Message = {
+            id: envelope.messageId,
+            direction: 'received',
+            contactId: peer?.id ?? null,
+            contactName:
+              peer?.displayName ?? envelope.senderFingerprint.slice(0, 8),
+            timestamp: envelope.timestamp,
+            priority: toFrontendPriority(envelope.priority),
+            body: text,
+            verification: 'verified',
+          }
+
+          addMessage(message)
+
+          const processed: ProcessResult = { ok: true, isMock: false, message }
+          setResult(processed)
+          setPhase('accepted')
+        },
+        (error) => {
+          stopCamera()
+          // Classify the error into a user-readable message.
+          const msg = error.message
+          if (/permission|denied/i.test(msg)) {
+            setErrorText(
+              'Camera permission was denied. Allow camera access in your browser settings, then try again.',
+            )
+          } else if (/no camera|not found/i.test(msg)) {
+            setErrorText('No camera was found on this device.')
+          } else if (/already been processed/i.test(msg)) {
+            // This is a known reject reason, not an error.
+            const processed: ProcessResult = { ok: false, reason: 'replay', isMock: false }
+            setResult(processed)
+            setPhase('rejected')
+            return
+          } else if (/unknown sender|not been verified/i.test(msg)) {
+            const processed: ProcessResult = { ok: false, reason: 'unknown_sender', isMock: false }
+            setResult(processed)
+            setPhase('rejected')
+            return
+          } else if (/signature/i.test(msg)) {
+            const processed: ProcessResult = { ok: false, reason: 'invalid_signature', isMock: false }
+            setResult(processed)
+            setPhase('rejected')
+            return
+          } else {
+            setErrorText(msg || 'The scanner could not start. Please try again.')
+          }
+          setPhase('error')
+        },
+      )
+
+      controlsRef.current = controls
+      setPhase('scanning')
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'The scanner could not start.'
+      if (/permission|denied/i.test(msg)) {
+        setErrorText(
+          'Camera permission was denied. Allow camera access in your browser settings, then try again.',
+        )
+      } else if (/no camera/i.test(msg)) {
+        setErrorText('No camera was found on this device.')
+      } else {
+        setErrorText(msg)
+      }
       setPhase('error')
     }
-  }
-
-  function handleSimulateCameraError(kind: ScanErrorKind) {
-    stopScanner()
-    setErrorKind(kind)
-    setPhase('error')
   }
 
   const heading = (
@@ -95,11 +158,6 @@ export default function Scan() {
         <Notification tone="success" title="Message received">
           The security module accepted this message. It is saved in your history.
         </Notification>
-        {result.isMock && (
-          <Notification tone="warning" title="Mock message">
-            Placeholder only. Nothing was decrypted or verified.
-          </Notification>
-        )}
         <MessageCard
           direction="received"
           contactName={result.message.contactName}
@@ -143,9 +201,9 @@ export default function Scan() {
       <div className="space-y-4">
         {heading}
         <Notification tone="error" title="Scanner problem">
-          {errorText[errorKind]}
+          {errorText}
         </Notification>
-        <Button fullWidth onClick={handleStart}>
+        <Button fullWidth onClick={() => void handleStart()}>
           Try again
         </Button>
       </div>
@@ -165,13 +223,14 @@ export default function Scan() {
             Your browser will ask for camera permission the first time.
           </p>
         </Card>
-        <Button fullWidth onClick={handleStart}>
+        <Button fullWidth onClick={() => void handleStart()}>
           Start scanner
         </Button>
       </div>
     )
   }
 
+  // starting / scanning / processing phases share this view.
   return (
     <div className="space-y-4">
       {heading}
@@ -187,40 +246,31 @@ export default function Scan() {
         </Notification>
       )}
 
-      <div className="mx-auto flex aspect-square w-full max-w-72 items-center justify-center rounded-lg border border-dashed border-ink-600 bg-ink-900 p-4 text-center">
-        <span className="font-mono text-xs text-ink-400">
-          {phase === 'scanning'
-            ? "Camera view rendered by Developer 2's scanner (Milestone 9)"
-            : 'Please wait…'}
-        </span>
+      {/* Video element stays mounted so the scanner ref stays valid. */}
+      <div
+        className={`mx-auto w-full max-w-72 overflow-hidden rounded-lg border border-ink-600 bg-ink-900 ${
+          phase === 'scanning' ? 'aspect-auto' : 'aspect-square'
+        }`}
+      >
+        {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+        <video
+          ref={videoRef}
+          className={`w-full ${phase === 'scanning' ? 'block' : 'hidden'}`}
+          autoPlay
+          playsInline
+          muted
+        />
+        {phase !== 'scanning' && (
+          <div className="flex h-full items-center justify-center p-4 text-center">
+            <span className="font-mono text-xs text-ink-400">Please wait…</span>
+          </div>
+        )}
       </div>
 
       {phase === 'scanning' && (
-        <>
-          <Button variant="secondary" fullWidth onClick={handleStop}>
-            Stop scanner
-          </Button>
-          <Card title="Development only: simulate a scan">
-            <div className="grid grid-cols-2 gap-2">
-              {simulations.map((s) => (
-                <Button
-                  key={s.payload}
-                  variant="secondary"
-                  onClick={() => handlePayload(s.payload)}
-                >
-                  {s.label}
-                </Button>
-              ))}
-              <Button
-                variant="secondary"
-                className="col-span-2"
-                onClick={() => handleSimulateCameraError('permission_denied')}
-              >
-                Camera denied
-              </Button>
-            </div>
-          </Card>
-        </>
+        <Button variant="secondary" fullWidth onClick={handleStop}>
+          Stop scanner
+        </Button>
       )}
     </div>
   )

@@ -12,12 +12,16 @@ import { useContacts } from '../hooks/useContacts'
 import { useIdentity } from '../hooks/useIdentity'
 import { formatFingerprint } from '../utils/format'
 
+type VerifyState = 'idle' | 'verifying' | 'error'
+
 export default function ContactDetails() {
   const { id } = useParams()
   const { contacts, confirmTrust } = useContacts()
   const { identity } = useIdentity()
   const [open, setOpen] = useState(false)
   const [matched, setMatched] = useState(false)
+  const [verifyState, setVerifyState] = useState<VerifyState>('idle')
+  const [verifyError, setVerifyError] = useState<string | null>(null)
 
   const contact = contacts.find((c) => c.id === id)
 
@@ -41,12 +45,26 @@ export default function ContactDetails() {
   function closeDialog() {
     setOpen(false)
     setMatched(false)
+    setVerifyState('idle')
+    setVerifyError(null)
   }
 
-  function handleConfirm() {
-    if (!matched || !contact) return
-    confirmTrust(contact.id)
-    closeDialog()
+  async function handleConfirm() {
+    if (!matched || !contact || verifyState === 'verifying') return
+
+    setVerifyState('verifying')
+    setVerifyError(null)
+
+    try {
+      // Pass the actual fingerprint — the backend enforces the match.
+      await confirmTrust(contact.id, contact.fingerprint)
+      closeDialog()
+    } catch (error) {
+      setVerifyState('error')
+      setVerifyError(
+        error instanceof Error ? error.message : 'Verification failed.',
+      )
+    }
   }
 
   return (
@@ -96,11 +114,11 @@ export default function ContactDetails() {
         onClose={closeDialog}
         footer={
           <>
-            <Button variant="secondary" onClick={closeDialog}>
+            <Button variant="secondary" onClick={closeDialog} disabled={verifyState === 'verifying'}>
               Cancel
             </Button>
-            <Button onClick={handleConfirm} disabled={!matched}>
-              Confirm trust
+            <Button onClick={() => void handleConfirm()} disabled={!matched || verifyState === 'verifying'}>
+              {verifyState === 'verifying' ? 'Verifying…' : 'Confirm trust'}
             </Button>
           </>
         }
@@ -122,6 +140,13 @@ export default function ContactDetails() {
         <p className="mt-3 text-xs text-ink-400">
           If they differ in any way, do not confirm. Pair again in person.
         </p>
+        {verifyState === 'error' && verifyError && (
+          <div className="mt-3">
+            <Notification tone="error" title="Verification failed">
+              {verifyError}
+            </Notification>
+          </div>
+        )}
       </Dialog>
     </div>
   )
