@@ -4,6 +4,7 @@ import type { PublicIdentityKeys } from '../crypto/types'
 
 export type StoredIdentity = {
   id: 'local'
+   displayName: string
   signingPrivateKey: CryptoKey
   agreementPrivateKey: CryptoKey
   publicKeys: PublicIdentityKeys
@@ -55,7 +56,7 @@ interface GhostSignalDB extends DBSchema {
 }
 
 export const DB_NAME = 'ghostsignal-db'
-export const DB_VERSION = 4
+export const DB_VERSION = 5
 
 export async function openDatabase() {
   return openDB<GhostSignalDB>(DB_NAME, DB_VERSION, {

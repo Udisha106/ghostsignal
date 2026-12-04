@@ -1,7 +1,40 @@
-import type { Identity } from '../types/identity'
-import { createMockIdentity } from './mocks/mockIdentity'
+import {
+  createLocalIdentity,
+  getLocalIdentity,
+} from './identityService'
 
-// TODO Milestone 9: call Developer 2's agreed identity function here instead.
-export async function createIdentity(displayName: string): Promise<Identity> {
-  return createMockIdentity(displayName)
+import type { Identity } from '../types/identity'
+
+export async function createIdentity(
+  displayName: string,
+): Promise<Identity> {
+  const result = await createLocalIdentity(displayName)
+
+  return {
+    displayName: result.displayName,
+    fingerprint: result.fingerprint,
+    publicIdentityPayload: JSON.stringify(
+      result.publicIdentityPayload,
+    ),
+    createdAt: result.createdAt,
+    isMock: false,
+  }
+}
+
+export async function loadSavedIdentity(): Promise<Identity | null> {
+  const result = await getLocalIdentity()
+
+  if (!result) {
+    return null
+  }
+
+  return {
+    displayName: result.displayName,
+    fingerprint: result.fingerprint,
+    publicIdentityPayload: JSON.stringify(
+      result.publicIdentityPayload,
+    ),
+    createdAt: result.createdAt,
+    isMock: false,
+  }
 }

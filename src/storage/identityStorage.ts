@@ -6,16 +6,14 @@ export async function saveIdentity(
   keys: IdentityKeyPairs,
   publicKeys: PublicIdentityKeys,
   fingerprint: string,
-): Promise<void> {
-  // Private keys must never be extractable.
-  if (
+  displayName = 'You',
+): Promise<void> {  if (
     keys.signing.privateKey.extractable ||
     keys.agreement.privateKey.extractable
   ) {
     throw new Error('Extractable private keys cannot be stored.')
   }
 
-  // Check that the supplied key algorithms are correct.
   if (
     keys.signing.privateKey.algorithm.name !== 'ECDSA' ||
     keys.agreement.privateKey.algorithm.name !== 'ECDH'
@@ -27,11 +25,15 @@ export async function saveIdentity(
     throw new Error('Identity fingerprint is required.')
   }
 
-  // Validate the public keys before saving them.
+  if (displayName.trim().length < 2 || displayName.trim().length > 32) {
+    throw new Error('Display name must be 2 to 32 characters.')
+  }
+
   await importPublicKeys(publicKeys)
 
   const identity: StoredIdentity = {
     id: 'local',
+    displayName: displayName.trim(),
     signingPrivateKey: keys.signing.privateKey,
     agreementPrivateKey: keys.agreement.privateKey,
     publicKeys,
