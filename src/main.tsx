@@ -5,13 +5,16 @@ import './index.css'
 import App from './App.tsx'
 import { ContactsProvider } from './context/ContactsProvider'
 import { IdentityProvider } from './context/IdentityProvider'
+import { MessagesProvider } from './context/MessagesProvider'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
       <IdentityProvider>
         <ContactsProvider>
-          <App />
+          <MessagesProvider>
+            <App />
+          </MessagesProvider>
         </ContactsProvider>
       </IdentityProvider>
     </BrowserRouter>
