@@ -12,6 +12,17 @@ export type StoredIdentity = {
 }
 
 
+export type StoredMessage = {
+  id: string
+  messageId: string
+  senderFingerprint: string
+  recipientFingerprint: string
+  text: string
+  priority: 'normal' | 'urgent'
+  timestamp: number
+  direction: 'sent' | 'received'
+}
+
 export type StoredContact = {
   id: string
   displayName: string
@@ -33,10 +44,18 @@ interface GhostSignalDB extends DBSchema {
       'by-fingerprint': string
     }
   }
+  messages: {
+    key: string
+    value: StoredMessage
+    indexes: {
+      'by-message-id': string
+      'by-timestamp': number
+    }
+  }
 }
 
 export const DB_NAME = 'ghostsignal-db'
-export const DB_VERSION = 3
+export const DB_VERSION = 4
 
 export async function openDatabase() {
   return openDB<GhostSignalDB>(DB_NAME, DB_VERSION, {
@@ -64,6 +83,14 @@ export async function openDatabase() {
             unique: true,
           })
         }
+      }
+
+      if (!db.objectStoreNames.contains('messages')) {
+        const messages = db.createObjectStore('messages', {
+          keyPath: 'id',
+        })
+        messages.createIndex('by-message-id', 'messageId', { unique: true })
+        messages.createIndex('by-timestamp', 'timestamp')
       }
     },
   })
