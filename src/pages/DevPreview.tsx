@@ -18,7 +18,7 @@ const navItems = [
   { id: 'scan', label: 'Scan' },
 ]
 const NOW = Date.now()
-function App() {
+function DevPreview() {
   const [name, setName] = useState('')
   const [tab, setTab] = useState('home')
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -133,4 +133,4 @@ function App() {
   )
 }
 
-export default App
+export default DevPreview
